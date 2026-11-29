@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CRISPRScope — CRISPR-Cas9 gRNA Tasarım &amp; Off-Target Skorlayıcı</title>
+  <meta name="description" content="Client-side CRISPR gRNA designer supporting SpCas9, SpCas9-NG, SaCas9, and Cas12a with Doench-inspired on-target scoring, Hsu-Zhang MIT off-target specificity analysis, and cloning oligo export." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+          <path d="M4 8H18M4 18H18" stroke="#818cf8" stroke-width="2.1" stroke-linecap="round" />
+          <path d="M18 5L22 13L18 21" stroke="#22d3ee" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+          <line x1="13" y1="4" x2="13" y2="22" stroke="#fb7185" stroke-width="1.8" stroke-dasharray="2.5 2.5" />
+        </svg>
+      </div>
+      <div>
+        <h1>CRISPRScope</h1>
+        <p class="subtitle">CRISPR-Cas9 / Cas12a gRNA Tasarım · PAM Tarama, On-Target &amp; MIT Off-Target Skorlayıcı</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="btnLoadSample" class="btn btn-primary" type="button">Örnek Sekans Yükle</button>
+      <select id="presetSelect" class="select-compact" aria-label="Örnek hedef gen lokusu">
+        <option value="hbb">İnsan HBB (Orak Hücre Lokusu) vs HBD Paralog</option>
+        <option value="brca1">İnsan BRCA1 Ekzon 11 vs BRCA1P1 Paralog</option>
+        <option value="pcsk9">İnsan PCSK9 Ekzon 1–2 Düzenleme Penceresi</option>
+      </select>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Column: Target & Background Inputs -->
+    <aside class="sidebar">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>1. Hedef DNA Lokusu</h2>
+          <span class="badge" id="targetLenBadge">0 bp</span>
+        </div>
+        <label class="sr-only" for="targetInput">Hedef DNA sekansı</label>
+        <textarea id="targetInput" class="code-area" rows="5" spellcheck="false" placeholder=">Hedef_Gen&#10;ATGGTGCATCTGACTCCTGAGGAG..."></textarea>
+
+        <div class="panel-head sub-head">
+          <h2>2. Off-Target Paralog / Referans (Opsiyonel)</h2>
+          <span class="badge badge-muted" id="bgLenBadge">0 bp</span>
+        </div>
+        <label class="sr-only" for="bgInput">Off-target referans DNA sekansı</label>
+        <textarea id="bgInput" class="code-area" rows="4" spellcheck="false" placeholder=">Paralog_veya_OffTarget_Referans&#10;İkinci homolog bölge veya psödogen dizisi..."></textarea>
+
+        <div class="panel-head sub-head">
+          <h2>3. Nükleaz &amp; Filtre Ayarları</h2>
+        </div>
+
+        <div class="controls-grid">
+          <div class="field">
+            <label for="nucleaseSelect">CRISPR Nükleaz / PAM</label>
+            <select id="nucleaseSelect" class="select-full">
+              <option value="spcas9">SpCas9 (5'-20nt-NGG)</option>
+              <option value="spcas9ng">SpCas9-NG (5'-20nt-NGN)</option>
+              <option value="sacas9">SaCas9 (5'-21nt-NNGRRT)</option>
+              <option value="cas12a">Cas12a / Cpf1 (5'-TTTV-23nt)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="minGcInput">GC% Aralığı (Min – Maks)</label>
+            <div class="dual-num">
+              <input type="number" id="minGcInput" min="0" max="100" value="30" aria-label="Minimum GC yüzdesi" />
+              <input type="number" id="maxGcInput" min="0" max="100" value="80" aria-label="Maksimum GC yüzdesi" />
+            </div>
+          </div>
+        </div>
+
+        <label class="check-row">
+          <input type="checkbox" id="chkExcludePolyT" />
+          <span>U6 Pol III sonlandırıcı (TTTT) içerenleri gizle</span>
+        </label>
+
+        <button type="button" id="btnScan" class="btn btn-accent">PAM Tara &amp; gRNA Skorla</button>
+      </section>
+
+      <!-- Selected gRNA Detail Inspector -->
+      <section class="panel" id="inspectorPanel">
+        <div class="panel-head">
+          <h2>Seçili gRNA Detay &amp; Klonlama Oligoları</h2>
+          <span class="badge" id="inspRankBadge">#1</span>
+        </div>
+        <div id="inspectorBody" class="inspector-body"></div>
+      </section>
+    </aside>
+
+    <!-- Right Column: KPIs, Locus Map, Ranked gRNA Table, Off-Target Table -->
+    <section class="main-col">
+      <div class="kpi-grid">
+        <div class="kpi">
+          <span class="kpi-label">Bulunan gRNA Adayı</span>
+          <strong class="kpi-val" id="kpiTotal">0</strong>
+          <span class="kpi-sub" id="kpiStrands">+0 / -0 zincir</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">En Yüksek Bileşik Skor</span>
+          <strong class="kpi-val" id="kpiBest">—</strong>
+          <span class="kpi-sub">On-Target × Özgüllük</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">Yüksek Kalite (≥ 70)</span>
+          <strong class="kpi-val" id="kpiHighQ">0</strong>
+          <span class="kpi-sub">Önerilen adaylar</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">Taranan Off-Target Havuzu</span>
+          <strong class="kpi-val" id="kpiPool">0</strong>
+          <span class="kpi-sub">PAM komşusu lokus</span>
+        </div>
+      </div>
+
+      <!-- Interactive Locus Track Canvas -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Hedef Lokus gRNA Kesim Haritası (+ / − Zincir)</h2>
+          <div class="export-row">
+            <button type="button" id="btnExportPNG" class="btn btn-outline btn-sm">PNG İndir</button>
+            <button type="button" id="btnExportCSV" class="btn btn-outline btn-sm">CSV İndir</button>
+            <button type="button" id="btnExportFASTA" class="btn btn-outline btn-sm">FASTA İndir</button>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="locusCanvas" width="860" height="230" aria-label="Hedef DNA gRNA kesim haritası"></canvas>
+        </div>
+        <p class="caption">Haritadaki renkli çubuklara veya aşağıdaki tablo satırlarına tıklayarak gRNA detaylarını, BbsI klonlama oligolarını ve off-target uyumsuzluk hizalamalarını inceleyin.</p>
+      </section>
+
+      <!-- Ranked gRNA Table -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Sıralı gRNA Aday Tablosu</h2>
+          <span class="badge badge-muted" id="tableCountBadge">0 sonuç</span>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Protospacer (5' → 3')</th>
+                <th>PAM</th>
+                <th>Zincir</th>
+                <th>Kesim (bp)</th>
+                <th>GC%</th>
+                <th>On-Target</th>
+                <th>Özgüllük (MIT)</th>
+                <th>Bileşik</th>
+                <th>Uyarılar</th>
+              </tr>
+            </thead>
+            <tbody id="grnaTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Off-Target Alignment Breakdown for Selected Guide -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Seçili gRNA İçin En Riskli Off-Target Lokusları (≤ 4 Uyumsuzluk)</h2>
+          <span class="badge badge-warn" id="otCountBadge">0 eşleşme</span>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Kaynak</th>
+                <th>Hizalama (Nokta = Eşleşme, Kırmızı = Uyumsuzluk)</th>
+                <th>PAM</th>
+                <th>Zincir</th>
+                <th>Konum</th>
+                <th>Uyumsuzluk</th>
+                <th>MIT Riski</th>
+              </tr>
+            </thead>
+            <tbody id="otTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>CRISPRScope · Doench (2016) On-Target Pozisyonel Modeli · Hsu &amp; Zhang (2013) MIT Off-Target Özgüllük Skoru</span>
+  </footer>
+
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
